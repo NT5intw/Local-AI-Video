@@ -1,0 +1,88 @@
+name: MobileI2V complete model conversion
+on:
+  push:
+    paths:
+      - '.github/workflows/mobilei2v-full.yml'
+      - 'scripts/prepare_transformer.py'
+      - 'scripts/export_vae_encoder.py'
+      - 'configs/mobilei2v-transformer.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  convert:
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [Transformer, VAEEncoder, VAEDecoder]
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          git clone --depth 1 https://github.com/hustvl/MobileI2V.git upstream
+          git -C upstream rev-parse HEAD > upstream-revision.txt
+          python -m pip install -r upstream/deployment/coreml/requirements.txt
+          python -m pip install huggingface_hub
+          mkdir -p weights models
+      - name: Convert transformer
+        if: matrix.component == 'Transformer'
+        run: |
+          curl -fsSL --retry 3 https://huggingface.co/hustvl/MobileI2V/resolve/main/hybrid_371.pth -o weights/hybrid_371.pth
+          export PYTHONPATH="$PWD/upstream"
+          python scripts/prepare_transformer.py --checkpoint weights/hybrid_371.pth --output weights/hybrid --config configs/mobilei2v-transformer.json
+          cd upstream
+          python -m deployment.coreml.export transformer --transformer ../weights/hybrid --output ../models/Transformer.mlpackage --height 512 --width 512 --frames 9 --rope-interpolation 1 1 1 --precision float16
+      - name: Convert encoder
+        if: matrix.component == 'VAEEncoder'
+        run: |
+          python -c 'from huggingface_hub import snapshot_download; snapshot_download("Lightricks/LTX-Video",allow_patterns=["vae/*"],local_dir="weights/ltx")'
+          python scripts/export_vae_encoder.py --vae weights/ltx/vae --output models/VAEEncoder.mlpackage --size 512
+      - name: Convert decoder
+        if: matrix.component == 'VAEDecoder'
+        run: |
+          curl -fsSL --retry 3 https://huggingface.co/hustvl/Turbo-VAED/resolve/main/Turbo-VAED-LTX.pth -o weights/Turbo-VAED-LTX.pth
+          cd upstream
+          python -m deployment.coreml.export vae --vae-checkpoint ../weights/Turbo-VAED-LTX.pth --output ../models/VAEDecoder.mlpackage --height 512 --width 512 --frames 9 --precision float16
+      - name: Require numerical validation and Core ML compile
+        run: |
+          python -c 'import json,sys; assert json.load(open(sys.argv[1]))["status"]=="passed"' models/${{ matrix.component }}.validation.json
+          mkdir -p compiled
+          xcrun coremlcompiler compile models/${{ matrix.component }}.mlpackage compiled
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mobilei2v-${{ matrix.component }}
+          path: |
+            models/
+            weights/hybrid/mapping-report.json
+            upstream-revision.txt
+  bundle:
+    needs: convert
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mobilei2v-*
+          path: packages
+      - run: |
+          git clone --depth 1 https://github.com/hustvl/MobileI2V.git upstream
+          for name in Transformer VAEEncoder VAEDecoder; do
+            model=$(find packages -type d -name "$name.mlpackage" -print -quit)
+            test -n "$model"
+            mkdir -p upstream/deployment/ios/MobileI2V/Models
+            cp -R "$model" upstream/deployment/ios/MobileI2V/Models/
+          done
+          xcodebuild -project upstream/deployment/ios/MobileI2V.xcodeproj -target MobileI2V -sdk iphoneos -configuration Release CODE_SIGNING_ALLOWED=NO CONFIGURATION_BUILD_DIR="$PWD/mobilei2v-build" PRODUCT_BUNDLE_IDENTIFIER=com.nt5intw.localvideo.mobilei2v build
+          for name in Transformer VAEEncoder VAEDecoder; do
+            test -n "$(find mobilei2v-build/MobileI2V.app -type d -name "$name.mlmodelc" -print -quit)"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobilei2v-unsigned-app
+          path: mobilei2v-build/MobileI2V.app
