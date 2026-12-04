@@ -1,0 +1,13 @@
+{
+  "num_layers": 14,
+  "patch_size": 1,
+  "in_channels": 128,
+  "out_channels": 128,
+  "num_attention_heads": 16,
+  "attention_head_dim": 72,
+  "sample_size": 16,
+  "flow": true,
+  "caption_channels": 896,
+  "mlp_ratio": 2.5,
+  "norm_eps": 0.000001
+}
