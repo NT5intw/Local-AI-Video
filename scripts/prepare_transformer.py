@@ -25,16 +25,33 @@ def main():
         raw=torch.load(args.checkpoint,map_location="cpu",weights_only=True)
     source=raw.get("state_dict",raw)
     mapping=json.loads(args.mapping.read_text()) if args.mapping else {}
+    # Original training checkpoint uses fused QKV and different module names.
+    aliases={"scale_shift_table":"final_layer.scale_shift_table","patch_embed.proj":"x_embedder.proj","time_embed.emb.timestep_embedder.linear_1":"t_embedder.mlp.0","time_embed.emb.timestep_embedder.linear_2":"t_embedder.mlp.2","time_embed.linear":"t_block.1","flow_embed.emb.timestep_embedder.linear_1":"flow_embedder.mlp.0","flow_embed.emb.timestep_embedder.linear_2":"flow_embedder.mlp.2","flow_embed.linear":"flow_block.1","caption_projection.linear_1":"y_embedder.y_proj.fc1","caption_projection.linear_2":"y_embedder.y_proj.fc2","caption_norm":"attention_y_norm","proj_out":"final_layer.linear"}
+    block_aliases={"scale_shift_table":"scale_shift_table","attn1.norm_q":"attn.q_norm","attn1.norm_k":"attn.k_norm","attn1.to_out.0":"attn.proj","ff.conv_inverted":"mlp.inverted_conv.conv","ff.conv_depth":"mlp.depth_conv.conv","ff.conv_point":"mlp.point_conv.conv"}
+    def resolve(name):
+        if name in mapping: return source.get(mapping[name])
+        if name.startswith("transformer_blocks."):
+            _,idx,tail=name.split(".",2)
+            prefix=f"blocks.{idx}."
+            for i,q in enumerate(("to_q","to_k","to_v")):
+                if tail.startswith("attn1."+q+"."):
+                    v=source.get(prefix+"attn.qkv."+tail.rsplit(".",1)[1])
+                    return None if v is None else v.chunk(3,dim=0)[i]
+            for a,b in block_aliases.items():
+                if tail==a or tail.startswith(a+"."): return source.get(prefix+b+tail[len(a):])
+        for a,b in aliases.items():
+            if name==a or name.startswith(a+"."): return source.get(b+name[len(a):])
+        return source.get(name)
     converted={}
     missing=[]
     for name,target in expected.items():
         key=mapping.get(name,name)
         candidates=[key,"module."+key,"model."+key]
-        matches=[k for k in candidates if k in source and isinstance(source[k],torch.Tensor) and source[k].shape==target.shape]
-        if len(matches)!=1:
+        value=resolve(name)
+        if not isinstance(value,torch.Tensor) or value.shape!=target.shape:
             missing.append({"target":name,"shape":list(target.shape),"candidates":candidates})
         else:
-            converted[name]=source[matches[0]].detach().cpu().contiguous().clone()
+            converted[name]=value.detach().cpu().contiguous().clone()
     args.output.mkdir(parents=True,exist_ok=True)
     report={"matched":len(converted),"expected":len(expected),"missing":missing,"source_keys":{k:list(v.shape) for k,v in source.items() if isinstance(v,torch.Tensor)}}
     (args.output/"mapping-report.json").write_text(json.dumps(report,indent=2))
