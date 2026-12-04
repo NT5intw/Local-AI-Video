@@ -1,0 +1,12 @@
+name: iOS compile check
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - run: xcodebuild -project LocalVideo.xcodeproj -scheme LocalVideo -sdk iphoneos -configuration Debug CODE_SIGNING_ALLOWED=NO build
