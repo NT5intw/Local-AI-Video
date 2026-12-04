@@ -5,6 +5,8 @@ import hashlib
 import json
 from pathlib import Path
 import torch
+import numpy as np
+from numpy._core.multiarray import _reconstruct
 
 p = argparse.ArgumentParser()
 p.add_argument("checkpoint", type=Path)
@@ -12,7 +14,9 @@ p.add_argument("--output", type=Path, required=True)
 args = p.parse_args()
 with args.checkpoint.open("rb") as f:
     digest = hashlib.file_digest(f, "sha256").hexdigest()
-obj = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
+allowed = [_reconstruct, np.ndarray, np.dtype, *[type(np.dtype(x)) for x in (np.float32,np.float64,np.int32,np.int64,np.uint32,np.uint64,np.uint8,np.bool_)]]
+with torch.serialization.safe_globals(allowed):
+    obj = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
 if not isinstance(obj, dict):
     raise ValueError("Expected checkpoint mapping")
 state = obj.get("state_dict", obj)
