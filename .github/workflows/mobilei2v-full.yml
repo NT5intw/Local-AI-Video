@@ -6,10 +6,14 @@ on:
       - 'scripts/prepare_transformer.py'
       - 'scripts/export_vae_encoder.py'
       - 'scripts/validate_decoder_isolated.py'
+      - 'scripts/smoke_mobilei2v.py'
       - 'configs/mobilei2v-transformer.json'
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: mobilei2v-full-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   convert:
     strategy:
@@ -90,3 +94,24 @@ jobs:
         with:
           name: mobilei2v-unsigned-app
           path: mobilei2v-build/MobileI2V.app
+  smoke:
+    needs: convert
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mobilei2v-*
+          path: packages
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install coremltools==8.3.0 numpy==1.26.4 pillow
+      - run: command -v ffmpeg || brew install ffmpeg
+      - run: python scripts/smoke_mobilei2v.py --packages packages --output smoke-output
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mobilei2v-first-smoke-video
+          path: smoke-output/
