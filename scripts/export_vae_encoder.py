@@ -29,6 +29,17 @@ def main():
     if args.size % 32 or args.size <= 0: raise ValueError("size must be a positive multiple of 32")
     # torch.concatenate is an alias of torch.cat, but Core ML 8.3
     # does not register the former TorchScript operator.
+    original_movedim = torch.movedim
+    def movedim_as_permute(x, source, destination):
+        src = [source] if isinstance(source, int) else list(source)
+        dst = [destination] if isinstance(destination, int) else list(destination)
+        src = [i % x.ndim for i in src]
+        dst = [i % x.ndim for i in dst]
+        order = [i for i in range(x.ndim) if i not in src]
+        for d, s in sorted(zip(dst, src)):
+            order.insert(d, s)
+        return x.permute(*order)
+    torch.movedim = movedim_as_permute
     original_concatenate = torch.concatenate
     torch.concatenate = torch.cat
     vae=AutoencoderKLLTXVideo.from_pretrained(args.vae,local_files_only=True).eval()
@@ -40,6 +51,8 @@ def main():
         assert tuple(reference.shape)==(1,128,1,args.size//32,args.size//32), reference.shape
         traced=torch.jit.trace(model,sample,check_trace=True)
     torch.concatenate = original_concatenate
+    torch.movedim = original_movedim
+    assert 'aten::movedim' not in str(traced.inlined_graph), 'Unsupported movedim remains in trace'
     assert 'aten::concatenate' not in str(traced.inlined_graph), 'Unsupported concatenate remains in trace'
     ml=ct.convert(traced, inputs=[ct.TensorType(name="pixels",shape=sample.shape,dtype=np.float32)], outputs=[ct.TensorType(name="latents",dtype=np.float32)], convert_to="mlprogram",minimum_deployment_target=ct.target.iOS18, compute_precision=ct.precision.FLOAT32,compute_units=ct.ComputeUnit.CPU_ONLY)
     reports=[]
