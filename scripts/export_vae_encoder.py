@@ -27,6 +27,10 @@ def main():
     p.add_argument("--size", type=int, default=512)
     args=p.parse_args()
     if args.size % 32 or args.size <= 0: raise ValueError("size must be a positive multiple of 32")
+    # torch.concatenate is an alias of torch.cat, but Core ML 8.3
+    # does not register the former TorchScript operator.
+    original_concatenate = torch.concatenate
+    torch.concatenate = torch.cat
     vae=AutoencoderKLLTXVideo.from_pretrained(args.vae,local_files_only=True).eval()
     model=Encoder(vae).eval()
     g=torch.Generator().manual_seed(42)
@@ -35,6 +39,8 @@ def main():
         reference=model(sample)
         assert tuple(reference.shape)==(1,128,1,args.size//32,args.size//32), reference.shape
         traced=torch.jit.trace(model,sample,check_trace=True)
+    torch.concatenate = original_concatenate
+    assert 'aten::concatenate' not in str(traced.inlined_graph), 'Unsupported concatenate remains in trace'
     ml=ct.convert(traced, inputs=[ct.TensorType(name="pixels",shape=sample.shape,dtype=np.float32)], outputs=[ct.TensorType(name="latents",dtype=np.float32)], convert_to="mlprogram",minimum_deployment_target=ct.target.iOS18, compute_precision=ct.precision.FLOAT32,compute_units=ct.ComputeUnit.CPU_ONLY)
     reports=[]
     for _ in range(3):
