@@ -1,0 +1,52 @@
+"""Export a deterministic LTX image encoder to Core ML.
+Requires the official LTX VAE checkpoint and matching latent normalization.
+The output is a normalized latent tensor; validation is mandatory.
+"""
+import argparse
+from pathlib import Path
+import json
+import numpy as np
+import torch
+import coremltools as ct
+from diffusers import AutoencoderKLLTXVideo
+
+class Encoder(torch.nn.Module):
+    def __init__(self, vae):
+        super().__init__()
+        self.vae = vae
+        self.register_buffer("mean", vae.latents_mean.reshape(1,-1,1,1,1))
+        self.register_buffer("std", vae.latents_std.reshape(1,-1,1,1,1))
+    def forward(self, pixels):
+        z = self.vae.encode(pixels, return_dict=True).latent_dist.mode()
+        return (z-self.mean)/self.std
+
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument("--vae", required=True)
+    p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--size", type=int, default=512)
+    args=p.parse_args()
+    if args.size % 32 or args.size <= 0: raise ValueError("size must be a positive multiple of 32")
+    vae=AutoencoderKLLTXVideo.from_pretrained(args.vae,local_files_only=True).eval()
+    model=Encoder(vae).eval()
+    g=torch.Generator().manual_seed(42)
+    sample=torch.rand((1,3,1,args.size,args.size),generator=g)*2-1
+    with torch.no_grad():
+        reference=model(sample)
+        assert tuple(reference.shape)==(1,128,1,args.size//32,args.size//32), reference.shape
+        traced=torch.jit.trace(model,sample,check_trace=True)
+    ml=ct.convert(traced, inputs=[ct.TensorType(name="pixels",shape=sample.shape,dtype=np.float32)], outputs=[ct.TensorType(name="latents",dtype=np.float32)], convert_to="mlprogram",minimum_deployment_target=ct.target.iOS18, compute_precision=ct.precision.FLOAT32,compute_units=ct.ComputeUnit.CPU_ONLY)
+    reports=[]
+    for _ in range(3):
+        x=torch.rand(sample.shape,generator=g)*2-1
+        with torch.no_grad(): expected=model(x).numpy()
+        actual=ml.predict({"pixels":x.numpy()})["latents"]
+        assert actual.shape==expected.shape and np.isfinite(actual).all()
+        mse=float(np.mean((actual-expected)**2))
+        psnr=10*np.log10(max(float(np.max(np.abs(expected)))**2,1e-30)/max(mse,1e-30))
+        reports.append(float(psnr))
+        if psnr<30: raise ValueError(f"Validation failed: {psnr}")
+    args.output.parent.mkdir(parents=True,exist_ok=True)
+    ml.save(str(args.output))
+    args.output.with_suffix(".validation.json").write_text(json.dumps({"status":"passed","psnr_db":reports,"latent_mode":"deterministic","normalization":"LTX mean/std"},indent=2))
+if __name__=="__main__": main()
