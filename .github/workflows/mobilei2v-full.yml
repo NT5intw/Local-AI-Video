@@ -6,6 +6,7 @@ on:
       - 'scripts/prepare_transformer.py'
       - 'scripts/export_vae_encoder.py'
       - 'scripts/validate_decoder_isolated.py'
+      - 'scripts/validate_transformer_isolated.py'
       - 'scripts/smoke_mobilei2v.py'
       - 'configs/mobilei2v-transformer.json'
   workflow_dispatch:
@@ -42,7 +43,10 @@ jobs:
           weights/prepare-env/bin/pip install torch==2.6.0 numpy==2.2.6 safetensors==0.5.3 diffusers==0.33.1
           weights/prepare-env/bin/python scripts/prepare_transformer.py --checkpoint weights/hybrid_371.pth --output weights/hybrid --config configs/mobilei2v-transformer.json
           cd upstream
-          python -m deployment.coreml.export transformer --transformer ../weights/hybrid --output ../models/Transformer.mlpackage --height 512 --width 512 --frames 9 --rope-interpolation 1 1 1 --precision float16
+          python -m deployment.coreml.export transformer --transformer ../weights/hybrid --output ../models/Transformer.mlpackage --height 512 --width 512 --frames 9 --rope-interpolation 1 1 1 --precision float16 --skip-check
+          cd ..
+          PYTHONPATH="$PWD/upstream" python scripts/validate_transformer_isolated.py reference --weights weights/hybrid --model models/Transformer.mlpackage --work validation-transformer
+          PYTHONPATH="$PWD/upstream" python scripts/validate_transformer_isolated.py coreml --weights weights/hybrid --model models/Transformer.mlpackage --work validation-transformer
       - name: Convert encoder
         if: matrix.component == 'VAEEncoder'
         run: |
