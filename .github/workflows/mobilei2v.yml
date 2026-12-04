@@ -1,0 +1,34 @@
+name: MobileI2V upstream iOS validation
+on:
+  push:
+    paths:
+      - '.github/workflows/mobilei2v.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  upstream-ios:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Retrieve official source
+        run: |
+          git clone --depth 1 https://github.com/hustvl/MobileI2V.git upstream
+          git -C upstream rev-parse HEAD | tee upstream-revision.txt
+          test -f upstream/deployment/ios/MobileI2V.xcodeproj/project.pbxproj
+      - name: Compile official native inference demo
+        run: |
+          xcodebuild -project upstream/deployment/ios/MobileI2V.xcodeproj -target MobileI2V -sdk iphoneos -configuration Release CODE_SIGNING_ALLOWED=NO CONFIGURATION_BUILD_DIR="$PWD/mobilei2v-build" PRODUCT_BUNDLE_IDENTIFIER=com.nt5intw.localvideo.mobilei2v build
+      - name: Record weight availability without claiming inference success
+        run: |
+          curl -fsSL https://huggingface.co/api/models/hustvl/MobileI2V -o weights-index.json
+          python3 -c 'import json; d=json.load(open("weights-index.json")); print("\\n".join(x["rfilename"] for x in d.get("siblings",[])))'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mobilei2v-source-validation
+          path: |
+            upstream-revision.txt
+            weights-index.json
+            mobilei2v-build/MobileI2V.app
