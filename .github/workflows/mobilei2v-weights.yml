@@ -1,0 +1,27 @@
+name: MobileI2V pretrained checkpoint inspection
+on:
+  push:
+    paths:
+      - '.github/workflows/mobilei2v-weights.yml'
+      - 'scripts/inspect_mobilei2v.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Download official weights
+        run: curl --fail --location --retry 3 https://huggingface.co/hustvl/MobileI2V/resolve/main/hybrid_371.pth -o hybrid_371.pth
+      - name: Inspect checkpoint without unrestricted pickle
+        run: python scripts/inspect_mobilei2v.py hybrid_371.pth --output checkpoint-inventory.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobilei2v-checkpoint-inventory
+          path: checkpoint-inventory.json
