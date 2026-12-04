@@ -8,5 +8,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
+      - name: Download pretrained RIFE model and compile for iOS
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 'https://huggingface.co/WaveCut/lerp-models/resolve/main/rife425_1080p_fp16_img-v2.mlpackage.zip' -o /tmp/rife.zip
+          mkdir -p /tmp/rife
+          unzip -q /tmp/rife.zip -d /tmp/rife
+          model="$(find /tmp/rife -type d -name '*.mlpackage' -print -quit)"
+          test -n "$model"
+          cp -R "$model" App/RIFE.mlpackage
+          xcrun coremlcompiler compile App/RIFE.mlpackage /tmp/rife-compiled
+          test -d /tmp/rife-compiled/RIFE.mlmodelc
       - run: xcodegen generate
-      - run: xcodebuild -project LocalVideo.xcodeproj -scheme LocalVideo -sdk iphoneos -configuration Debug CODE_SIGNING_ALLOWED=NO build
+      - run: xcodebuild -project LocalVideo.xcodeproj -scheme LocalVideo -sdk iphoneos -configuration Debug -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Verify model is bundled
+        run: test -d build/Build/Products/Debug-iphoneos/LocalVideo.app/RIFE.mlmodelc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LocalVideo-unsigned
+          path: build/Build/Products/Debug-iphoneos/LocalVideo.app
