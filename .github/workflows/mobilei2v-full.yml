@@ -5,6 +5,7 @@ on:
       - '.github/workflows/mobilei2v-full.yml'
       - 'scripts/prepare_transformer.py'
       - 'scripts/export_vae_encoder.py'
+      - 'scripts/validate_decoder_isolated.py'
       - 'configs/mobilei2v-transformer.json'
   workflow_dispatch:
 permissions:
@@ -46,7 +47,10 @@ jobs:
         run: |
           curl -fsSL --retry 3 https://huggingface.co/hustvl/Turbo-VAED/resolve/main/Turbo-VAED-LTX.pth -o weights/Turbo-VAED-LTX.pth
           cd upstream
-          python -m deployment.coreml.export vae --vae-checkpoint ../weights/Turbo-VAED-LTX.pth --output ../models/VAEDecoder.mlpackage --height 512 --width 512 --frames 9 --precision float16
+          python -m deployment.coreml.export vae --vae-checkpoint ../weights/Turbo-VAED-LTX.pth --output ../models/VAEDecoder.mlpackage --height 512 --width 512 --frames 9 --precision float16 --skip-check
+          cd ..
+          PYTHONPATH="$PWD/upstream" python scripts/validate_decoder_isolated.py reference --model models/VAEDecoder.mlpackage --checkpoint weights/Turbo-VAED-LTX.pth --work validation-decoder
+          python scripts/validate_decoder_isolated.py coreml --model models/VAEDecoder.mlpackage --work validation-decoder
       - name: Require numerical validation and Core ML compile
         run: |
           python -c 'import json,sys; assert json.load(open(sys.argv[1]))["status"]=="passed"' models/${{ matrix.component }}.validation.json
