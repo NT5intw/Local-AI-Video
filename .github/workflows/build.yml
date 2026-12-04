@@ -1,5 +1,14 @@
 name: iOS compile check
-on: [push, workflow_dispatch]
+on:
+  push:
+    paths:
+      - 'App/**'
+      - 'project.yml'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+concurrency:
+  group: localvideo-build-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
