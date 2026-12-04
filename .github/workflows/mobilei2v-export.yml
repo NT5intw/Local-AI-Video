@@ -1,0 +1,44 @@
+name: MobileI2V Core ML decoder export
+on:
+  push:
+    paths:
+      - '.github/workflows/mobilei2v-export.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  decoder:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Retrieve official exporter
+        run: |
+          git clone --depth 1 https://github.com/hustvl/MobileI2V.git upstream
+          git -C upstream rev-parse HEAD | tee upstream-revision.txt
+          python -m pip install -r upstream/deployment/coreml/requirements.txt
+      - name: Download official distilled decoder
+        run: |
+          mkdir -p weights models
+          curl -fsSL --retry 3 https://huggingface.co/hustvl/Turbo-VAED/resolve/main/Turbo-VAED-LTX.pth -o weights/Turbo-VAED-LTX.pth
+          shasum -a 256 weights/Turbo-VAED-LTX.pth | tee decoder-sha256.txt
+      - name: Export and numerically validate small decoder
+        working-directory: upstream
+        run: |
+          python -m deployment.coreml.export vae --vae-checkpoint ../weights/Turbo-VAED-LTX.pth --output ../models/VAEDecoder.mlpackage --height 512 --width 512 --frames 9 --precision float16 --compute-unit CPU_ONLY --check-samples 3
+      - name: Require passed validation
+        run: |
+          python -c 'import json; d=json.load(open("models/VAEDecoder.validation.json")); assert d["status"]=="passed", d'
+          xcrun coremlcompiler compile models/VAEDecoder.mlpackage models
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mobilei2v-decoder-export
+          path: |
+            models/VAEDecoder.validation.json
+            models/VAEDecoder.mlpackage
+            upstream-revision.txt
+            decoder-sha256.txt
