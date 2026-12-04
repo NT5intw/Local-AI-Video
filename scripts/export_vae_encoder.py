@@ -39,7 +39,13 @@ def main():
         for d, s in sorted(zip(dst, src)):
             order.insert(d, s)
         return x.permute(*order)
+    original_tensor_movedim = torch.Tensor.movedim
+    original_moveaxis = torch.moveaxis
+    original_tensor_moveaxis = torch.Tensor.moveaxis
     torch.movedim = movedim_as_permute
+    torch.moveaxis = movedim_as_permute
+    torch.Tensor.movedim = movedim_as_permute
+    torch.Tensor.moveaxis = movedim_as_permute
     original_concatenate = torch.concatenate
     torch.concatenate = torch.cat
     vae=AutoencoderKLLTXVideo.from_pretrained(args.vae,local_files_only=True).eval()
@@ -52,6 +58,9 @@ def main():
         traced=torch.jit.trace(model,sample,check_trace=True)
     torch.concatenate = original_concatenate
     torch.movedim = original_movedim
+    torch.moveaxis = original_moveaxis
+    torch.Tensor.movedim = original_tensor_movedim
+    torch.Tensor.moveaxis = original_tensor_moveaxis
     assert 'aten::movedim' not in str(traced.inlined_graph), 'Unsupported movedim remains in trace'
     assert 'aten::concatenate' not in str(traced.inlined_graph), 'Unsupported concatenate remains in trace'
     ml=ct.convert(traced, inputs=[ct.TensorType(name="pixels",shape=sample.shape,dtype=np.float32)], outputs=[ct.TensorType(name="latents",dtype=np.float32)], convert_to="mlprogram",minimum_deployment_target=ct.target.iOS18, compute_precision=ct.precision.FLOAT32,compute_units=ct.ComputeUnit.CPU_ONLY)
