@@ -17,6 +17,7 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install 'numpy==2.2.6'
       - name: Download official weights
         run: curl --fail --location --retry 3 https://huggingface.co/hustvl/MobileI2V/resolve/main/hybrid_371.pth -o hybrid_371.pth
       - name: Inspect checkpoint without unrestricted pickle
