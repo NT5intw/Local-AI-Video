@@ -29,7 +29,7 @@ struct ContentView: View {
                 if busy { ProgressView() }
                 Text(status)
                 if let output { ShareLink(item: output) }
-                Text("有相容模型：AI 補幀，Core ML 使用全部可用運算單元。無模型：Metal 淡化轉場測試，非 AI 生成。").font(.footnote)
+                Text(Bundle.main.url(forResource: "RIFE", withExtension: "mlmodelc") != nil ? "已內建 RIFE AI 補幀模型；本機運算。" : "未內建模型：匯入相容模型或進行非 AI 轉場測試。").font(.footnote)
             }.navigationTitle("Local AI Video")
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "mlpackage") ?? .package, UTType(filenameExtension: "mlmodel") ?? .data]) { result in
@@ -47,7 +47,7 @@ struct ContentView: View {
     func start() {
         guard let first, let last else { return }
         busy = true; output = nil
-        let duration = seconds, selectedModel = model
+        let duration = seconds, selectedModel = model ?? Bundle.main.url(forResource: "RIFE", withExtension: "mlmodelc")
         Task {
             do {
                 guard let a = try await first.loadTransferable(type: Data.self), let b = try await last.loadTransferable(type: Data.self) else { throw Engine.failure("無法讀取圖片") }
@@ -70,7 +70,7 @@ enum Engine {
         guard let original = CIImage(data: a, options: [.applyOrientationProperty: true]) else { throw failure("圖片無法解碼") }
         if original.extent.width > original.extent.height { w = 640; h = 480 }
         if let url {
-            let compiled = try await MLModel.compileModel(at: url)
+            let compiled = url.pathExtension == "mlmodelc" ? url : try await MLModel.compileModel(at: url)
             let loaded = try MLModel(contentsOf: compiled, configuration: config)
             let inputs = loaded.modelDescription.inputDescriptionsByName
             guard let shape = inputs["img0"]?.imageConstraint, let second = inputs["img1"]?.imageConstraint, let t = inputs["timestep"]?.multiArrayConstraint, let out = loaded.modelDescription.outputDescriptionsByName["pred"]?.imageConstraint, shape.pixelsWide == second.pixelsWide, shape.pixelsHigh == second.pixelsHigh, shape.pixelsWide == out.pixelsWide, shape.pixelsHigh == out.pixelsHigh else { throw failure("模型格式不符：需要 img0、img1、timestep、pred，且尺寸一致") }
