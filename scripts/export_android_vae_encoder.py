@@ -17,6 +17,28 @@ class Encoder(torch.nn.Module):
     def forward(self, pixels):
         return (self.vae.encode(pixels, return_dict=True).latent_dist.mode()-self.mean)/self.std
 
+def normalize_transpose_permutations(path):
+    # PyTorch's legacy exporter can emit negative axes for movedim.
+    # ONNX Transpose requires a permutation of nonnegative axes.
+    graph = onnx.load(str(path))
+    changed = 0
+    for node in graph.graph.node:
+        if node.op_type != "Transpose":
+            continue
+        for attr in node.attribute:
+            if attr.name != "perm":
+                continue
+            rank = len(attr.ints)
+            perm = [axis + rank if axis < 0 else axis for axis in attr.ints]
+            if sorted(perm) != list(range(rank)):
+                raise ValueError(f"Invalid transpose permutation: {node.name}: {perm}")
+            if list(attr.ints) != perm:
+                attr.ints[:] = perm
+                changed += 1
+    if changed:
+        onnx.save(graph, str(path))
+    print(f"Normalized {changed} ONNX Transpose permutations")
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--vae", required=True)
@@ -36,6 +58,7 @@ def main():
         torch.onnx.export(model, (inputs[0],), str(a.output), input_names=["pixels"],
                           output_names=["latents"], opset_version=17, dynamo=False)
     del model
+    normalize_transpose_permutations(a.output)
     onnx.checker.check_model(str(a.output))
     session = ort.InferenceSession(str(a.output), providers=["CPUExecutionProvider"])
     scores = []
