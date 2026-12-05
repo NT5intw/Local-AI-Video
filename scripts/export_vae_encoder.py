@@ -5,12 +5,15 @@ The output is a normalized latent tensor; validation is mandatory.
 import argparse
 from pathlib import Path
 import json
+import subprocess
+import sys
+import tempfile
 import numpy as np
-import torch
-import coremltools as ct
-from diffusers import AutoencoderKLLTXVideo
+if '--validate-coreml' not in sys.argv:
+    import torch
+    from diffusers import AutoencoderKLLTXVideo
 
-class Encoder(torch.nn.Module):
+class Encoder(torch.nn.Module if '--validate-coreml' not in sys.argv else object):
     def __init__(self, vae):
         super().__init__()
         self.vae = vae
@@ -21,6 +24,22 @@ class Encoder(torch.nn.Module):
         return (z-self.mean)/self.std
 
 def main():
+    if len(sys.argv)>1 and sys.argv[1]=='--validate-coreml':
+        import coremltools as ct
+        package, fixture, report = sys.argv[2:]
+        ml=ct.models.MLModel(package,compute_units=ct.ComputeUnit.CPU_ONLY)
+        reports=[]
+        with np.load(fixture,allow_pickle=False) as data:
+            for i in range(3):
+                expected=data[f'y{i}']
+                actual=ml.predict({'pixels':data[f'x{i}']})['latents']
+                assert actual.shape==expected.shape and np.isfinite(actual).all() and np.isfinite(expected).all()
+                mse=float(np.mean((actual-expected)**2))
+                psnr=10*np.log10(max(float(np.max(np.abs(expected)))**2,1e-30)/max(mse,1e-30))
+                if not np.isfinite(psnr) or psnr<30: raise ValueError(f'Validation failed: {psnr}')
+                reports.append(float(psnr))
+        Path(report).write_text(json.dumps({'status':'passed','psnr_db':reports,'latent_mode':'deterministic','normalization':'LTX mean/std'},indent=2))
+        return
     p=argparse.ArgumentParser()
     p.add_argument("--vae", required=True)
     p.add_argument("--output", type=Path, required=True)
@@ -80,18 +99,20 @@ def main():
     torch.Tensor.moveaxis = original_tensor_moveaxis
     assert 'aten::movedim' not in str(traced.inlined_graph), 'Unsupported movedim remains in trace'
     assert 'aten::concatenate' not in str(traced.inlined_graph), 'Unsupported concatenate remains in trace'
-    ml=ct.convert(traced, inputs=[ct.TensorType(name="pixels",shape=sample.shape,dtype=np.float32)], outputs=[ct.TensorType(name="latents",dtype=np.float32)], convert_to="mlprogram",minimum_deployment_target=ct.target.iOS18, compute_precision=ct.precision.FLOAT32,compute_units=ct.ComputeUnit.CPU_ONLY)
-    reports=[]
-    for _ in range(3):
-        x=torch.rand(sample.shape,generator=g)*2-1
-        with torch.no_grad(): expected=model(x).numpy()
-        actual=ml.predict({"pixels":x.numpy()})["latents"]
-        assert actual.shape==expected.shape and np.isfinite(actual).all()
-        mse=float(np.mean((actual-expected)**2))
-        psnr=10*np.log10(max(float(np.max(np.abs(expected)))**2,1e-30)/max(mse,1e-30))
-        reports.append(float(psnr))
-        if psnr<30: raise ValueError(f"Validation failed: {psnr}")
-    args.output.parent.mkdir(parents=True,exist_ok=True)
-    ml.save(str(args.output))
-    args.output.with_suffix(".validation.json").write_text(json.dumps({"status":"passed","psnr_db":reports,"latent_mode":"deterministic","normalization":"LTX mean/std"},indent=2))
+    with tempfile.TemporaryDirectory() as tmp:
+        fixture=Path(tmp)/"reference.npz"
+        data={}
+        for i in range(3):
+            x=torch.rand(sample.shape,generator=g)*2-1
+            with torch.no_grad(): expected=model(x).numpy()
+            data[f"x{i}"]=x.numpy()
+            data[f"y{i}"]=expected
+        np.savez(fixture,**data)
+        import coremltools as ct
+        ml=ct.convert(traced, inputs=[ct.TensorType(name="pixels",shape=sample.shape,dtype=np.float32)], outputs=[ct.TensorType(name="latents",dtype=np.float32)], convert_to="mlprogram",minimum_deployment_target=ct.target.iOS18, compute_precision=ct.precision.FLOAT32,compute_units=ct.ComputeUnit.CPU_ONLY,skip_model_load=True)
+        args.output.parent.mkdir(parents=True,exist_ok=True)
+        ml.save(str(args.output))
+        report=args.output.with_suffix(".validation.json")
+        report.unlink(missing_ok=True)
+        subprocess.run([sys.executable,__file__,"--validate-coreml",str(args.output),str(fixture),str(report)],check=True)
 if __name__=="__main__": main()
