@@ -48,3 +48,39 @@ jobs:
           path: models/
           if-no-files-found: error
           retention-days: 3
+  decoder:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU dependencies
+        run: |
+          python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install diffusers==0.33.1 numpy==1.26.4 safetensors==0.5.3 huggingface_hub==0.30.2 onnx==1.17.0 onnxruntime==1.20.1
+      - name: Download pretrained LTX VAE
+        run: |
+          python - <<'PY'
+          from huggingface_hub import HfApi, snapshot_download
+          from pathlib import Path
+          repo = "Lightricks/LTX-Video"
+          revision = HfApi().model_info(repo).sha
+          snapshot_download(repo, revision=revision, allow_patterns=["vae/*"], local_dir="weights/ltx")
+          Path("models").mkdir(exist_ok=True)
+          Path("models/vae-revision.txt").write_text(revision)
+          PY
+      - name: Export and validate decoder
+        run: |
+          python scripts/export_android_vae_decoder.py --vae weights/ltx/vae --output models/VAEDecoder.onnx --size 512 --latent-frames 2
+          cat models/VAEDecoder.validation.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-vae-decoder-onnx
+          path: models/
+          if-no-files-found: error
+          retention-days: 3
