@@ -48,6 +48,22 @@ def main():
     torch.Tensor.moveaxis = movedim_as_permute
     original_concatenate = torch.concatenate
     torch.concatenate = torch.cat
+    original_repeat = torch.Tensor.repeat
+    def repeat_without_empty_tile(x, *reps):
+        sizes = tuple(reps[0]) if len(reps)==1 and isinstance(reps[0], (tuple,list)) else reps
+        if any(int(r)==0 for r in sizes):
+            # Fixed-shape trace: zero repetition is an empty slice, not MIL tile.
+            while x.ndim < len(sizes):
+                x = x.unsqueeze(0)
+            for axis, r in enumerate(sizes):
+                if int(r)==0:
+                    x = x.narrow(axis, 0, 0)
+            sizes = tuple(max(1,int(r)) for r in sizes)
+            if all(r==1 for r in sizes):
+                return x
+            return original_repeat(x,*sizes)
+        return original_repeat(x,*reps)
+    torch.Tensor.repeat = repeat_without_empty_tile
     vae=AutoencoderKLLTXVideo.from_pretrained(args.vae,local_files_only=True).eval()
     model=Encoder(vae).eval()
     g=torch.Generator().manual_seed(42)
@@ -56,6 +72,7 @@ def main():
         reference=model(sample)
         assert tuple(reference.shape)==(1,128,1,args.size//32,args.size//32), reference.shape
         traced=torch.jit.trace(model,sample,check_trace=True)
+    torch.Tensor.repeat = original_repeat
     torch.concatenate = original_concatenate
     torch.movedim = original_movedim
     torch.moveaxis = original_moveaxis
