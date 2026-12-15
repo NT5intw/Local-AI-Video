@@ -1,0 +1,54 @@
+name: LiteRT bundle integrity
+on:
+  push:
+    branches: [android]
+    paths:
+      - 'scripts/verify_litert_bundle.py'
+      - '.github/workflows/litert-integrity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integrity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify valid and invalid bundles
+        run: |
+          python - <<'PY'
+          import hashlib, json, tempfile
+          from pathlib import Path
+          from scripts.verify_litert_bundle import verify
+          with tempfile.TemporaryDirectory() as tmp:
+              base = Path(tmp)
+              root = base / "models"
+              root.mkdir()
+              model = root / "model.tflite"
+              model.write_bytes(b"test fixture only")
+              digest = hashlib.sha256(model.read_bytes()).hexdigest()
+              manifest = base / "manifest.json"
+              def check(entries):
+                  manifest.write_text(json.dumps(entries))
+                  return verify(root, manifest)
+              assert check({"model.tflite": digest}) == {"verified_files": 1, "bytes": 17}
+              (base / "outside").write_bytes(model.read_bytes())
+              (root / "link").symlink_to(base / "outside")
+              for entries in ({}, {"model.tflite": "bad"}, {"model.tflite": "0"*64}, {"missing": digest}, {"../outside": digest}, {"link": digest}, {str(model): digest}):
+                  try:
+                      check(entries)
+                  except ValueError:
+                      pass
+                  else:
+                      raise AssertionError(f"Accepted invalid bundle: {entries}")
+              model.write_bytes(b"corrupt")
+              try:
+                  check({"model.tflite": digest})
+              except ValueError:
+                  pass
+              else:
+                  raise AssertionError("Accepted corrupted model")
+          PY
