@@ -1,0 +1,39 @@
+# TEMPLATE ONLY. Copy to .github/workflows/pixel-lab.yml in a PRIVATE,
+# owner-only controller repo. Never enable a runner in the public source repo.
+name: Pixel USB tests
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Preflight or locally approved APK instrumentation"
+        type: choice
+        options:
+          - preflight
+          - app-smoke
+        default: preflight
+        required: true
+permissions: {}
+concurrency:
+  group: pixel-usb
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.repository.private == true && inputs.mode == 'preflight'
+    runs-on: [self-hosted, Windows, X64, pixel-local-ai-video]
+    timeout-minutes: 5
+    steps:
+      - name: Run locally installed fixed preflight
+        shell: powershell
+        run: |
+          & 'C:\PixelLab\Python\python.exe' -I -B 'C:\PixelLab\pixel_test.py' --config 'C:\PixelLab\config.json' --mode preflight
+          exit $LASTEXITCODE
+  app-smoke:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.repository.private == true && inputs.mode == 'app-smoke'
+    runs-on: [self-hosted, Windows, X64, pixel-local-ai-video]
+    timeout-minutes: 45
+    steps:
+      - name: Test locally reviewed APKs only
+        shell: powershell
+        run: |
+          & 'C:\PixelLab\Python\python.exe' -I -B 'C:\PixelLab\pixel_test.py' --config 'C:\PixelLab\config.app.json' --mode app-smoke
+          exit $LASTEXITCODE

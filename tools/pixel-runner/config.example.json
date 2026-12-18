@@ -1,0 +1,5 @@
+{
+  "adb_path": "C:\\PixelLab\\platform-tools\\adb.exe",
+  "device_serial": "REPLACE_WITH_LOCAL_USB_SERIAL",
+  "expected_model": "REPLACE_WITH_EXACT_ADB_MODEL"
+}

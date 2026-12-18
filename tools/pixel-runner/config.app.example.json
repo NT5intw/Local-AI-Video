@@ -1,0 +1,12 @@
+{
+  "adb_path": "C:\\PixelLab\\platform-tools\\adb.exe",
+  "device_serial": "REPLACE_WITH_LOCAL_USB_SERIAL",
+  "expected_model": "REPLACE_WITH_EXACT_ADB_MODEL",
+  "aapt_path": "C:\\PixelLab\\build-tools\\aapt.exe",
+  "apk_path": "C:\\PixelLab\\approved\\app.apk",
+  "apk_sha256": "REPLACE_WITH_REVIEWED_SHA256",
+  "app_package": "com.localai.video",
+  "test_apk_path": "C:\\PixelLab\\approved\\app-test.apk",
+  "test_apk_sha256": "REPLACE_WITH_REVIEWED_SHA256",
+  "test_package": "com.localai.video.test"
+}
