@@ -5,8 +5,8 @@
   "aapt_path": "C:\\PixelLab\\build-tools\\aapt.exe",
   "apk_path": "C:\\PixelLab\\approved\\app.apk",
   "apk_sha256": "REPLACE_WITH_REVIEWED_SHA256",
-  "app_package": "com.localai.video",
+  "app_package": "tw.nt5.localaivideo",
   "test_apk_path": "C:\\PixelLab\\approved\\app-test.apk",
   "test_apk_sha256": "REPLACE_WITH_REVIEWED_SHA256",
-  "test_package": "com.localai.video.test"
+  "test_package": "tw.nt5.localaivideo.test"
 }
