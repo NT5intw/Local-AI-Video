@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Local AI Video</string>
+    <string name="launch_status">Android 啟動測試版 · 圖轉影片功能尚未接入</string>
+</resources>

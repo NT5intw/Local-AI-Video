@@ -1,0 +1,49 @@
+name: Android APK build
+on:
+  push:
+    branches: [android]
+    paths:
+      - 'android-app/**'
+      - '.github/workflows/android-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  debug-apks:
+    if: github.ref == 'refs/heads/android' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install Android SDK and verified Gradle distribution
+        shell: bash
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;34.0.0"
+          cd "$RUNNER_TEMP"
+          url=https://services.gradle.org/distributions/gradle-8.9-bin.zip
+          curl --fail --silent --show-error --location "$url" --output gradle-8.9-bin.zip
+          hash=$(curl --fail --silent --show-error --location "$url.sha256")
+          printf '%s  gradle-8.9-bin.zip\n' "$hash" | sha256sum --check
+          unzip -q gradle-8.9-bin.zip
+          echo "$RUNNER_TEMP/gradle-8.9/bin" >> "$GITHUB_PATH"
+      - name: Build and hash app and instrumentation APKs
+        shell: bash
+        run: |
+          gradle -p android-app --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+          mkdir apks
+          cp android-app/app/build/outputs/apk/debug/app-debug.apk apks/local-ai-video-debug.apk
+          cp android-app/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk apks/local-ai-video-androidTest.apk
+          cd apks
+          sha256sum *.apk | tee SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pixel-smoke-apks
+          path: apks/
+          if-no-files-found: error
+          retention-days: 3
