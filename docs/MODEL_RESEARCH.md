@@ -12,3 +12,5 @@
 - [CogVideoX 官方模型卡](https://huggingface.co/zai-org/CogVideoX-5b-I2V)
 
 第一階段先建立 CPU 基準，比對單一算子輸出，再串接編碼、去噪與解碼。GPU 或 NPU 能力以執行框架實測確認。
+
+原有 Android ONNX 轉換腳本對應 **LTX-Video VAE**。這條 192×192 驗證線是 LTX 的元件測試，須使用與該 VAE 配套的去噪模型及取樣器。MobileI2V 的模型規格需獨立驗證。GitHub 僅保存驗證報告與權重版本識別，模型檔留在當次編譯環境。

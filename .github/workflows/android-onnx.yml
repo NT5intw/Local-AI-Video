@@ -40,12 +40,14 @@ jobs:
           PY
       - name: Export and validate encoder
         run: |
-          python scripts/export_android_vae_encoder.py --vae weights/ltx/vae --output models/VAEEncoder.onnx --size 512
-          python -c 'import json; assert json.load(open("models/VAEEncoder.validation.json"))["status"] == "passed"'
+          python scripts/export_android_vae_encoder.py --vae weights/ltx/vae --output models/VAEEncoder.onnx --size 192
+          python -c 'import json; r = json.load(open("models/VAEEncoder.validation.json")); assert r["status"] == "passed" and r["size"] == 192, r'
       - uses: actions/upload-artifact@v4
         with:
           name: android-vae-encoder-onnx
-          path: models/
+          path: |
+            models/*.validation.json
+            models/vae-revision.txt
           if-no-files-found: error
           retention-days: 3
   decoder:
@@ -76,11 +78,14 @@ jobs:
           PY
       - name: Export and validate decoder
         run: |
-          python scripts/export_android_vae_decoder.py --vae weights/ltx/vae --output models/VAEDecoder.onnx --size 512 --latent-frames 2
+          python scripts/export_android_vae_decoder.py --vae weights/ltx/vae --output models/VAEDecoder.onnx --size 192 --latent-frames 2
+          python -c 'import json; r = json.load(open("models/VAEDecoder.validation.json")); assert r["status"] == "passed" and r["output_shape"] == [1, 3, 9, 192, 192], r'
           cat models/VAEDecoder.validation.json
       - uses: actions/upload-artifact@v4
         with:
           name: android-vae-decoder-onnx
-          path: models/
+          path: |
+            models/*.validation.json
+            models/vae-revision.txt
           if-no-files-found: error
           retention-days: 3
